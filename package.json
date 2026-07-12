@@ -1,0 +1,12 @@
+{
+  "name": "fitcheck",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "extension": "npm run dev --workspace extension",
+    "build:extension": "npm run build --workspace extension"
+  }
+}
