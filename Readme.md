@@ -1,211 +1,67 @@
-<div align="center">
+# FitCheck
 
-# 🎯 FitCheck
+**Know your fit before you apply.**
 
-### AI Job Application Copilot
+FitCheck is a Chrome extension prototype for reviewing job postings in context. This first draft detects likely individual job pages, extracts visible job details locally, and displays them in Chrome’s native side panel.
 
-**Analyze any job description, compare it with your resume, and decide whether it's worth applying — all from your browser.**
+## First draft
 
-<img src="https://img.shields.io/badge/Status-In%20Development-orange" />
-<img src="https://img.shields.io/badge/License-MIT-blue" />
-<img src="https://img.shields.io/badge/Platform-Chrome%20Extension-success" />
-<img src="https://img.shields.io/badge/Built%20With-React%20%2B%20TypeScript-3178C6" />
+- Confidence-based job detail detection using page structure, URL, job sections, qualifications and application controls.
+- A small floating action appears when a page looks like an individual job posting.
+- The extension toolbar popup provides a manual way to open FitCheck on any regular web page.
+- The side panel shows the title, available company/location/type details, structured experience/education/pay and role sections, evidence and extracted text.
+- The panel refreshes when the page changes and can be resized using Chrome’s panel controls.
+- Close the panel with its close button or Escape (when focus is outside an editable field).
+- A resume tab accepts text-based PDF files up to 10 MB and 30 pages.
+- PDF text extraction and starter profile clues (skills, education, experience and projects) are generated locally.
+- The original PDF is kept in IndexedDB and the extracted candidate profile is kept in `chrome.storage.local`.
+- Page and resume data stay in the browser unless the user explicitly starts the optional AI review. That review sends selected job text and extracted resume evidence snippets to a local Ollama service; it never sends the original PDF.
+- For a detected individual posting, FitCheck compares recognized job skills, explicit experience duration and degree terms with resume text. Optional AI review adds a cautious apply recommendation, evidence, gaps, questions, suggestions and posting red flags.
+- The evidence estimate separates text matches, terms not found in the resume and eligibility conditions that need manual review.
+- Job text is normalized into a structured profile with skills, qualifications, responsibilities, benefits, experience, education, salary and other requirements before optional AI review.
+- Resume suggestions only mention job skills absent from the parsed text and ask the candidate to verify before adding them.
+- Job details can be saved locally as a shortlist; saved items contain metadata and a link, not page text or resume data.
 
-</div>
+The evidence estimate is not an ATS score or a prediction of hiring success. It only covers conditions FitCheck can identify in text and does not prove a candidate lacks something when it is absent from a resume. Optional AI recommendations are decision support and may make mistakes; verify their output. Job analysis works without Ollama. Resume clues and job-page detection are heuristics, so they must be checked before use. Scanned image-only PDFs are not supported yet.
 
----
+## Development
 
-## 📖 About
+Requirements: Node.js and npm on Windows, plus Chrome 141 or newer.
 
-Job seekers often spend hours reading lengthy job descriptions, only to realize later that they missed an important requirement or weren't a good fit. This leads to unnecessary applications, wasted time, and frustrating rejections.
-
-**FitCheck** solves this by acting as an **AI Job Application Copilot**.
-
-It automatically detects job descriptions across various career websites, analyzes them against your resume, highlights missing skills, identifies potential red flags, and helps you decide whether you should apply.
-
-Instead of asking:
-
-> **"How good is my resume?"**
-
-FitCheck answers:
-
-> **"Should I apply for this job?"**
-
----
-
-## ✨ Features
-
-### Current (MVP)
-
-- 🌐 Universal Job Page Detection
-- 🎯 Floating Analysis Badge
-- 📑 Expandable Side Panel
-- 📄 Resume Upload
-- 🤖 AI Job Description Analysis
-- 📊 Resume Match Score
-- 🧠 Missing Skills Detection
-- 💡 Resume Improvement Suggestions
-
----
-
-### Planned
-
-- ATS Compatibility Score
-- Resume Tailoring
-- AI Cover Letter Generator
-- Interview Question Generator
-- Career Gap Analysis
-- Application Tracker
-- Multiple Resume Profiles
-- PDF Job Description Support
-- AI Career Coach
-
----
-
-## 🏗️ How It Works
-
-```
-Open Job Page
-       │
-       ▼
-FitCheck Detects Job Description
-       │
-       ▼
-Floating Badge Appears
-       │
-       ▼
-User Opens Side Panel
-       │
-       ▼
-Resume + Job Description Analysis
-       │
-       ▼
-AI Match Report
-       │
-       ▼
-Apply or Improve Resume
+```powershell
+cd D:\clg\FitCheck
+npm install
+npm run dev --workspace extension
 ```
 
----
+Open `apps\extension\build\chrome-mv3-dev` in `chrome://extensions` with Developer mode enabled, then visit a job posting. To create a production build:
 
-## 🎯 Project Goals
-
-- Work on **any** job posting website.
-- Eliminate unnecessary applications.
-- Save candidates time.
-- Provide actionable resume improvements.
-- Help users make informed application decisions.
-
----
-
-## 🛠️ Tech Stack
-
-### Frontend
-
-- React
-- TypeScript
-- Plasmo
-- Tailwind CSS
-
-### Backend *(Upcoming)*
-
-- NestJS
-- PostgreSQL
-- Prisma
-
-### AI
-
-- OpenAI API *(Initial)*
-- Local LLM Support *(Future)*
-
----
-
-## 📂 Project Structure
-
-```
-FitCheck/
-
-backend/
-
-docs/
-
-fitcheck-extension/
-
-    contents/
-
-    src/
-
-        components/
-
-        services/
-
-    popup.tsx
+```powershell
+npm run build:extension
 ```
 
----
+Load the generated `apps\extension\build\chrome-mv3-prod` folder as an unpacked extension.
 
-## 🚀 Development Roadmap
+The Job details tab offers **Save job** on detected job detail pages. Open **Saved** to revisit or remove saved items. They are kept in `chrome.storage.local` on this browser profile.
 
-### Phase 1
-- [x] Project Setup
-- [ ] Universal Job Detection
-- [ ] Floating Badge
-- [ ] Side Panel
+### Optional local AI review
 
-### Phase 2
-- [ ] Resume Upload
-- [ ] Resume Parsing
-- [ ] AI Job Analysis
+Install and run Ollama locally, then download a model supported by Ollama. The default is `qwen2.5:3b`; override it with `OLLAMA_MODEL` if you have another model installed. In one PowerShell window, start the API from the repository root:
 
-### Phase 3
-- [ ] Resume Recommendations
-- [ ] Cover Letter Generator
-- [ ] ATS Optimization
+```powershell
+$env:OLLAMA_MODEL = "qwen2.5:3b"
+npm run api
+```
 
-### Phase 4
-- [ ] Career Insights
-- [ ] Application Tracker
-- [ ] Resume Versions
+The extension shows the review button when that model is available. The API binds only to `127.0.0.1:4174`, accepts browser requests only from a Chrome extension origin, and makes no external AI calls. `OLLAMA_URL` can select a different loopback port; remote hosts are rejected so the data-flow label remains accurate. Its provider adapter uses a common structured input/output contract so another adapter can be added without changing the extension review UI. To change the API port, set `FITCHECK_API_PORT` and update the extension API URL in `apps\extension\src\services\ai.ts` to match.
 
----
+## Privacy and permissions
 
-## 🎯 Design Philosophy
+The content script runs on web pages to detect and read job listings. Local evidence matching stays on device. The optional AI review sends job text and selected resume evidence snippets to Ollama on the same computer only after the user clicks Review evidence; the original PDF and full extracted resume are not sent. The extension requests access to HTTP and HTTPS pages because job postings are hosted across many unrelated sites. Browser-internal pages and some protected pages do not allow content scripts.
 
-FitCheck follows a **Progressive Architecture** approach.
+## Technology
 
-Instead of creating a heavily abstracted codebase from day one, the project grows organically.
-
-- Keep files small and focused.
-- Split code only when necessary.
-- Prioritize shipping features over premature optimization.
-- Write clean, readable, and maintainable code.
-
----
-
-## 🤝 Contributing
-
-Contributions, feature suggestions, and bug reports are welcome.
-
-If you'd like to contribute, feel free to fork the repository and open a pull request.
-
----
-
-## 📌 Current Status
-
-🚧 Active Development
-
-The project is currently focused on building the MVP with universal job detection and AI-powered resume matching.
-
----
-
-## ⭐ Future Vision
-
-FitCheck aims to become an intelligent career companion that helps candidates throughout their entire job search journey—from choosing the right job to preparing for interviews.
-
----
-
-<div align="center">
-
-### Built with ❤️ to make job hunting smarter.
-
-</div>
+- Plasmo 0.90.5
+- Chrome Extension Manifest V3
+- React 18 and TypeScript
+- Chrome Side Panel API

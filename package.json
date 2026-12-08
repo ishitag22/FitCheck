@@ -7,6 +7,8 @@
   ],
   "scripts": {
     "extension": "npm run dev --workspace extension",
-    "build:extension": "npm run build --workspace extension"
+    "build:extension": "npm run build --workspace extension",
+    "api": "npm run dev --workspace fitcheck-api",
+    "start:api": "npm run start --workspace fitcheck-api"
   }
 }

@@ -1,4 +1,4 @@
-import { ReactNode } from "react"
+import type { ReactNode } from "react"
 
 import { theme } from "~src/core/theme"
 
@@ -7,7 +7,10 @@ type Props = {
 
   children: ReactNode
 }
-
+const PANEL_WIDTH = Math.min(
+    window.innerWidth * 0.35,
+    480
+)
 export default function Panel({
   open,
   children
@@ -19,9 +22,9 @@ export default function Panel({
 
         top: 0,
 
-        right: open ? 0 : -430,
+        right: open ? 0 : -PANEL_WIDTH,
 
-        width: 420,
+        width: PANEL_WIDTH,
 
         height: "100vh",
 

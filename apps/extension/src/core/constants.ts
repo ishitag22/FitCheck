@@ -1,32 +1,18 @@
-export const DETECTION_THRESHOLD = 70
+export const DETECTION_THRESHOLD = 58
 
-export const URL_KEYWORDS = [
-  "career",
-  "careers",
-  "job",
-  "jobs",
-  "vacancy",
-  "vacancies",
-  "opening",
-  "openings",
-  "position",
-  "positions",
-  "apply",
-  "recruitment"
-]
+export const JOB_URL_RE =
+  /(?:career|jobs?|openings?|vacanc(?:y|ies)|positions?|requisition|apply)(?:[/?#=_-]|$)/i
 
-export const CONTENT_KEYWORDS = [
-  "responsibilities",
-  "requirements",
-  "qualifications",
-  "preferred qualifications",
-  "minimum qualifications",
-  "skills",
-  "experience",
-  "benefits",
-  "about the role",
-  "apply now",
-  "job description",
-  "what you'll do",
-  "who you are"
-]
+export const JOB_SECTIONS: Record<string, RegExp> = {
+  "About the role":
+    /^(about (the )?(role|job)|job overview|position overview|the opportunity)$/i,
+  Responsibilities:
+    /^(key )?responsibilities$|^(what you('ll| will) do|what you('ll| will) bring|what you will be doing)$/i,
+  Qualifications:
+    /^(minimum|required|basic|preferred)? ?qualifications$|^(what we('re| are) looking for|who you are|your qualifications)$/i,
+  Requirements:
+    /^(job )?requirements$|^(must have|required skills|experience|what you('ll| will) need)$/i,
+  Benefits: /^(benefits|what we offer|perks)$/i
+}
+
+export const MAX_JOB_TEXT = 16_000

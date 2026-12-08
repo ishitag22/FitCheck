@@ -1,16 +1,16 @@
 {
   "name": "extension",
-  "displayName": "Extension",
-  "version": "0.0.1",
-  "description": "AI resume analyser",
+  "displayName": "FitCheck",
+  "version": "0.1.0",
+  "description": "Understand job requirements before you apply.",
   "author": "Ishita Gaur",
   "scripts": {
-    "dev": "plasmo dev",
-    "build": "plasmo build",
-    "package": "plasmo package"
+    "dev": "plasmo dev --src-path=.",
+    "build": "plasmo build --src-path=.",
+    "package": "plasmo package --src-path=."
   },
   "dependencies": {
-    "plasmo": "0.90.5",
+    "pdfjs-dist": "5.4.624",
     "react": "18.2.0",
     "react-dom": "18.2.0"
   },
@@ -20,12 +20,21 @@
     "@types/node": "20.11.5",
     "@types/react": "18.2.48",
     "@types/react-dom": "18.2.18",
+    "plasmo": "0.90.5",
     "prettier": "3.2.4",
     "typescript": "5.3.3"
   },
   "manifest": {
+    "name": "FitCheck",
+    "minimum_chrome_version": "141",
+    "permissions": [
+      "sidePanel",
+      "storage"
+    ],
     "host_permissions": [
-      "https://*/*"
+      "http://*/*",
+      "https://*/*",
+      "http://127.0.0.1:4174/*"
     ]
   }
 }
