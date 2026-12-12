@@ -1,4 +1,6 @@
 import {
+  CAREER_CTA_RE,
+  CAREER_LANGUAGE_RE,
   DETECTION_THRESHOLD,
   JOB_SECTIONS,
   JOB_URL_RE,
@@ -53,6 +55,22 @@ function countJobPostingStructuredData(): number {
       return count
     }
   }, 0)
+}
+
+function countRoleLinks(): number {
+  const paths = new Set<string>()
+  for (const link of Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]"))) {
+    const label = clean(link.innerText || link.textContent || "")
+    if (label.length < 8 || label.length > 120 || !link.getClientRects().length)
+      continue
+    try {
+      const path = new URL(link.href, location.href).pathname
+      if (JOB_URL_RE.test(path)) paths.add(path)
+    } catch {
+      // Ignore malformed links and keep scanning the page.
+    }
+  }
+  return paths.size
 }
 
 function getCompanyName(): string {
@@ -157,6 +175,32 @@ export function detectJobPage(): DetectionResult {
     /\b(apply|submit application|apply now)\b/i.test(node.textContent || "")
   ).length
   const title = clean(h1?.textContent || "")
+  const specificRoleTitle =
+    title.length >= 8 &&
+    !/\b(?:career(?:s)?|job search|search results|open(?:ing)?s?|opportunities|current roles|join our team)\b/i.test(
+      title
+    ) &&
+    /\b(?:engineer(?:ing)?|developer|analyst|designer|scientist|architect|consultant|specialist|manager|director|coordinator|administrator|technician|recruiter|accountant|attorney|nurse|researcher|product owner|project manager|sales representative|account executive|customer success|intern)\b/i.test(
+      title
+    )
+  const jobDescriptionSignal =
+    /\b(?:responsibilities|qualifications|requirements|minimum qualifications|preferred qualifications|what you(?:'ll| will) do|what you(?:'ll| will) need|job description|role overview|about the role|must have|years? of experience|bachelor'?s|master'?s|degree|full.?time|part.?time|hybrid|remote)\b/i.test(
+      lower
+    )
+  const pageHeadings = Array.from(
+    document.querySelectorAll("main h1,main h2,main h3,article h1,article h2,article h3,[role='main'] h1,[role='main'] h2,[role='main'] h3")
+  ).map((node) => clean(node.textContent || ""))
+  const pageLabels = `${document.title} ${title} ${pageHeadings.join(" ")}`
+  const careerHeadingSignal = CAREER_LANGUAGE_RE.test(pageLabels)
+  const careerTextSignal = CAREER_LANGUAGE_RE.test(lower)
+  const careerActionCount = Array.from(
+    document.querySelectorAll("main a,main button,article a,article button,[role='main'] a,[role='main'] button")
+  ).filter((node) => CAREER_CTA_RE.test(clean(node.textContent || ""))).length
+  const roleLinkCount = countRoleLinks()
+  const careerRelated =
+    (urlMatch && (careerHeadingSignal || careerTextSignal || careerActionCount > 0 || roleLinkCount > 0)) ||
+    (careerHeadingSignal && (careerActionCount > 0 || roleLinkCount > 0)) ||
+    (careerActionCount > 0 && careerTextSignal)
   const reasons: string[] = []
   let score = 0
 
@@ -204,13 +248,43 @@ export function detectJobPage(): DetectionResult {
     score -= 12
     reasons.push("Several application actions suggest a job results page")
   }
+  if (careerRelated) {
+    score += 20
+    reasons.push("The page contains career, hiring, or opportunity signals")
+  }
+  if (careerActionCount > 0) {
+    score += 12
+    reasons.push("It links to job searches, open roles, or career opportunities")
+  }
+  if (roleLinkCount >= 2) {
+    score += 12
+    reasons.push("It links to multiple role or position pages")
+  }
 
-  const kind: PageKind =
-    structuredJobCount > 1 || (applicationActions > 2 && sectionHits < 2)
+  const roleDetailSignal =
+    structuredJobCount === 0 &&
+    specificRoleTitle &&
+    (sectionHits > 0 || (urlMatch && jobDescriptionSignal && applicationActions > 0))
+  if (roleDetailSignal) {
+    score += 18
+    reasons.push("The page has a specific role title and job description details")
+  }
+
+  const isDetail =
+    structuredJobCount === 1 ||
+    roleDetailSignal ||
+    (score >= DETECTION_THRESHOLD && (urlMatch || applicationActions === 1))
+  const isListing =
+    structuredJobCount > 1 ||
+    (!isDetail && applicationActions > 2 && sectionHits < 2) ||
+    (!isDetail && careerRelated && roleLinkCount >= 2 && applicationActions !== 1) ||
+    (!isDetail && careerRelated && careerActionCount > 0 && applicationActions === 0)
+  const kind: PageKind = isDetail
+    ? "job-detail"
+    : isListing
       ? "job-listing"
-      : structuredJobCount === 1 ||
-          (score >= DETECTION_THRESHOLD && (urlMatch || applicationActions === 1))
-        ? "job-detail"
+      : careerRelated
+        ? "job-listing"
         : score >= 28
           ? "unknown"
           : "not-job"

@@ -4,6 +4,7 @@ import {
   deleteCandidateResume,
   loadCandidateProfile,
   MAX_RESUME_BYTES,
+  PROFILE_STORAGE_KEY,
   parseAndSaveResume
 } from "~src/services/resume"
 import type { CandidateProfile } from "~src/types/resume"
@@ -48,14 +49,39 @@ export default function ResumeManager() {
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    void loadCandidateProfile()
-      .then(setProfile)
-      .catch(() =>
-        setLoadError(
-          "FitCheck could not open local resume storage. Try refreshing the panel."
-        )
+    let active = true
+    let profileChangedWhileLoading = false
+    const onStorageChanged = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      areaName: string
+    ) => {
+      if (areaName !== "local" || !(PROFILE_STORAGE_KEY in changes)) return
+      profileChangedWhileLoading = true
+      setProfile(
+        (changes[PROFILE_STORAGE_KEY].newValue as CandidateProfile | undefined) ||
+          null
       )
-      .finally(() => setLoaded(true))
+      setLoaded(true)
+      setLoadError("")
+    }
+    chrome.storage.onChanged.addListener(onStorageChanged)
+    void loadCandidateProfile()
+      .then((stored) => {
+        if (active && !profileChangedWhileLoading) setProfile(stored)
+      })
+      .catch(() => {
+        if (active && !profileChangedWhileLoading)
+          setLoadError(
+            "FitCheck could not open local resume storage. Try refreshing the panel."
+          )
+      })
+      .finally(() => {
+        if (active && !profileChangedWhileLoading) setLoaded(true)
+      })
+    return () => {
+      active = false
+      chrome.storage.onChanged.removeListener(onStorageChanged)
+    }
   }, [])
 
   const onFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {

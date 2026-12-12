@@ -6,14 +6,27 @@ import type { ExtensionMessage, JobPageData } from "~src/types"
 
 export const config: PlasmoCSConfig = { matches: ["<all_urls>"] }
 
+const injectionState = window as Window & { __fitcheckContentScriptLoaded?: boolean }
+const isFirstInjection = !injectionState.__fitcheckContentScriptLoaded
+if (isFirstInjection) injectionState.__fitcheckContentScriptLoaded = true
+
 export default function FitCheckContent() {
+  if (!isFirstInjection) return null
+  return <FitCheckContentRoot />
+}
+
+function FitCheckContentRoot() {
   const [job, setJob] = useState<JobPageData | null>(null)
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState("")
 
   const scan = useCallback((announce = true) => {
     const next = extractJobPage()
-    setJob(next.pageKind === "job-detail" ? next : null)
+    setJob(
+      next.pageKind === "job-detail" || next.pageKind === "job-listing"
+        ? next
+        : null
+    )
     if (announce) {
       const message: ExtensionMessage = {
         type: "JOB_PAGE_UPDATED",
@@ -97,7 +110,7 @@ export default function FitCheckContent() {
       <button
         type="button"
         onClick={openPanel}
-        aria-label={`Analyze ${job.title} with FitCheck`}
+        aria-label={`${job.pageKind === "job-detail" ? "Analyze" : "Explore"} ${job.title} with FitCheck`}
         disabled={opening}
         style={{
           border: 0,
@@ -134,7 +147,11 @@ export default function FitCheckContent() {
             boxShadow: "0 0 0 3px #83d2b329"
           }}
         />
-        {opening ? "Opening FitCheck…" : "Analyze with FitCheck"}
+        {opening
+          ? "Opening FitCheck…"
+          : job.pageKind === "job-detail"
+            ? "Analyze with FitCheck"
+            : "Explore with FitCheck"}
       </button>
       {error && (
         <div

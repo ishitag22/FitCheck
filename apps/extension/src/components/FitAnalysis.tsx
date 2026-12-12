@@ -1,49 +1,94 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { getAiStatus, requestAiReview, type AiReview, type AiStatus } from "~src/services/ai"
 import { analyzeFit } from "~src/services/matcher"
-import { loadCandidateProfile } from "~src/services/resume"
+import { loadCandidateProfile, PROFILE_STORAGE_KEY } from "~src/services/resume"
 import type { JobPageData } from "~src/types"
 import type { CandidateProfile } from "~src/types/resume"
 
 type Props = { job: JobPageData; onAddResume: () => void }
+
+const AI_ACTION_LABELS: Record<AiReview["recommendation"]["action"], string> = {
+  apply: "Strong match · apply",
+  apply_with_improvements: "Moderate match · improve and apply",
+  consider_carefully: "Low match · consider carefully",
+  not_eligible: "Possible mandatory eligibility gap",
+  need_more_information: "More information needed"
+}
+
+const AI_DIMENSIONS: Array<[keyof AiReview["breakdown"], string]> = [
+  ["technicalSkills", "Technical skills · 35%"],
+  ["experience", "Relevant experience · 30%"],
+  ["responsibilities", "Responsibilities · 20%"],
+  ["education", "Education · 10%"],
+  ["preferredSkills", "Preferred skills · 5%"]
+]
 
 export default function FitAnalysis({ job, onAddResume }: Props) {
   const [profile, setProfile] = useState<CandidateProfile | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [storageError, setStorageError] = useState("")
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null)
+  const [aiStatusChecking, setAiStatusChecking] = useState(true)
+  const [aiStatusError, setAiStatusError] = useState("")
   const [aiError, setAiError] = useState("")
   const [aiReview, setAiReview] = useState<AiReview | null>(null)
   const [aiBusy, setAiBusy] = useState(false)
 
   useEffect(() => {
     let active = true
+    let profileChangedWhileLoading = false
+    const onStorageChanged = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      areaName: string
+    ) => {
+      if (areaName !== "local" || !(PROFILE_STORAGE_KEY in changes)) return
+      profileChangedWhileLoading = true
+      const updated = changes[PROFILE_STORAGE_KEY].newValue as
+        | CandidateProfile
+        | undefined
+      setProfile(updated || null)
+      setLoaded(true)
+      setStorageError("")
+      setAiReview(null)
+      setAiError("")
+    }
+    chrome.storage.onChanged.addListener(onStorageChanged)
     void loadCandidateProfile()
       .then((stored) => {
-        if (active) setProfile(stored)
+        if (active && !profileChangedWhileLoading) setProfile(stored)
       })
       .catch(() => {
-        if (active)
+        if (active && !profileChangedWhileLoading)
           setStorageError("FitCheck could not read the saved resume profile.")
       })
       .finally(() => {
-        if (active) setLoaded(true)
+        if (active && !profileChangedWhileLoading) setLoaded(true)
       })
     return () => {
       active = false
+      chrome.storage.onChanged.removeListener(onStorageChanged)
+    }
+  }, [])
+
+  const checkAiStatus = useCallback(async () => {
+    setAiStatusChecking(true)
+    try {
+      setAiStatus(await getAiStatus())
+      setAiStatusError("")
+    } catch (error) {
+      setAiStatus(null)
+      setAiStatusError(error instanceof Error ? error.message : "Connection failed.")
+    } finally {
+      setAiStatusChecking(false)
     }
   }, [])
 
   useEffect(() => {
-    let active = true
-    void getAiStatus().then((status) => {
-      if (active) setAiStatus(status)
-    }).catch(() => {
-      if (active) setAiStatus(null)
-    })
-    return () => { active = false }
-  }, [])
+    void checkAiStatus()
+    const timer = window.setInterval(() => void checkAiStatus(), 8_000)
+    return () => window.clearInterval(timer)
+  }, [checkAiStatus])
 
   async function runAiReview() {
     if (!profile) return
@@ -133,12 +178,33 @@ export default function FitAnalysis({ job, onAddResume }: Props) {
             <p className="ai-review-privacy">
               Sends job text and resume evidence snippets to the local Ollama service. Your original PDF and full extracted resume are not sent. Review its output before acting.
             </p>
-            {!aiStatus?.available && <p className="ai-review-hint">Start Ollama and pull the configured model to enable this optional review. On-device analysis works without it.</p>}
+            {!aiStatus?.available && <div className="ai-status-hint">
+              <p className="ai-review-hint">{aiStatusChecking ? "Checking the local AI service…" : aiStatusError ? `Cannot reach FitCheck’s local API: ${aiStatusError}` : `FitCheck API is reachable, but ${aiStatus?.model || "the configured Ollama model"} is unavailable.`}</p>
+              {!aiStatusChecking && <button className="text-button" onClick={() => void checkAiStatus()}>Check again ↻</button>}
+            </div>}
             {aiError && <p className="ai-review-error" role="alert">{aiError}</p>}
             {aiReview && <div className="ai-review-result" aria-live="polite">
-              <div className="ai-recommendation"><span>AI suggestion</span><strong>{aiReview.recommendation === "consider_applying" ? "Consider applying" : aiReview.recommendation === "apply_with_caveats" ? "Apply with caveats" : "More information needed"}</strong></div>
-              <p>{aiReview.overview}</p>
-              {([ ["Evidence found", aiReview.strengths], ["Gaps to check", aiReview.gaps], ["Questions to verify", aiReview.questions], ["Possible improvements", aiReview.suggestions], ["Posting red flags", aiReview.redFlags] ] as const).filter(([, items]) => items.length > 0).map(([heading, items]) => <div key={heading}><strong>{heading}</strong><ul>{items.map((item, index) => <li key={`${heading}-${index}`}>{item}</li>)}</ul></div>)}
+              <div className="ai-score-heading">
+                <div><span>AI fit score</span><strong>{aiReview.fitScore}<small>/100</small></strong></div>
+                <div><span>Recommendation</span><strong>{AI_ACTION_LABELS[aiReview.recommendation.action]}</strong></div>
+              </div>
+              <p>{aiReview.summary}</p>
+              <div className="ai-breakdown" aria-label="Fit score breakdown">
+                {AI_DIMENSIONS.map(([key, label]) => <div className="ai-breakdown-row" key={key}>
+                  <div><span>{label}</span><strong>{aiReview.breakdown[key]}%</strong></div>
+                  <div className="ai-breakdown-track"><span style={{ width: `${aiReview.breakdown[key]}%` }} /></div>
+                </div>)}
+              </div>
+              {aiReview.matchedSkills.length > 0 && <div className="ai-detail-group"><strong>Skills with resume evidence</strong><ul>{aiReview.matchedSkills.map((item) => <li key={item.skill}><b>{item.skill}</b> · {item.matchType} match — “{item.evidence}”</li>)}</ul></div>}
+              {aiReview.missingSkills.length > 0 && <div className="ai-detail-group"><strong>Skills not found in resume evidence</strong><ul>{aiReview.missingSkills.map((item) => <li key={item.skill}><b>{item.skill}</b> · {item.importance}</li>)}</ul></div>}
+              <div className="ai-detail-group"><strong>Experience comparison</strong><p>Role asks: {aiReview.experienceAnalysis.required} · Resume states: {aiReview.experienceAnalysis.candidate} · {aiReview.experienceAnalysis.assessment.replaceAll("_", " ")}</p>{aiReview.experienceAnalysis.evidence && <blockquote>“{aiReview.experienceAnalysis.evidence}”</blockquote>}</div>
+              {aiReview.matchedRequirements.length > 0 && <div className="ai-detail-group"><strong>Matched requirements</strong><ul>{aiReview.matchedRequirements.map((item, index) => <li key={`${item.requirement}-${index}`}>{item.requirement} — evidence: “{item.evidence}”</li>)}</ul></div>}
+              {aiReview.unmatchedRequirements.length > 0 && <div className="ai-detail-group"><strong>Requirements to check</strong><ul>{aiReview.unmatchedRequirements.map((item, index) => <li key={`${item.requirement}-${index}`}>{item.requirement} · {item.importance} · {item.status}</li>)}</ul></div>}
+              {aiReview.eligibilityConcerns.length > 0 && <div className="ai-detail-group ai-warning-group"><strong>Eligibility conditions</strong><ul>{aiReview.eligibilityConcerns.map((item, index) => <li key={`${item.requirement}-${index}`}>{item.requirement} · {item.assessment}: {item.reason}{item.candidateEvidence ? ` Resume evidence: “${item.candidateEvidence}”` : " No confirming resume evidence was found."}</li>)}</ul></div>}
+              {aiReview.redFlags.length > 0 && <div className="ai-detail-group ai-warning-group"><strong>Posting red flags</strong><ul>{aiReview.redFlags.map((item, index) => <li key={`${item.claim}-${index}`}>{item.claim} · Job text: “{item.evidence}”</li>)}</ul></div>}
+              {aiReview.resumeSuggestions.length > 0 && <div className="ai-detail-group"><strong>Resume improvements</strong><ul>{aiReview.resumeSuggestions.map((item, index) => <li key={`${item.section}-${index}`}><b>{item.section}:</b> {item.suggestion} <span>{item.reason}</span></li>)}</ul><button className="text-button improve-resume-button" onClick={onAddResume}>Review resume ↗</button></div>}
+              <div className="ai-detail-group"><strong>Why this score</strong><ul>{aiReview.reasoning.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></div>
+              <p className="ai-verdict-note">{aiReview.verdict.replaceAll("_", " ")} · The score is a model-assisted estimate, not an ATS score or hiring prediction. Verify the cited evidence and requirements.</p>
             </div>}
           </div>
 

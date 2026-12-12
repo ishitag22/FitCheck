@@ -17,7 +17,7 @@ export function createOllamaProvider({ baseUrl, model }) {
     },
     async generate({ modelInstructions, input, schema }) {
       const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 90_000)
+      const timeout = setTimeout(() => controller.abort(), 40_000)
       try {
         const response = await fetch(`${endpoint}/api/chat`, {
           method: "POST",
@@ -26,12 +26,13 @@ export function createOllamaProvider({ baseUrl, model }) {
           body: JSON.stringify({
             model,
             stream: false,
+            keep_alive: "30m",
             format: schema,
             messages: [
               { role: "system", content: modelInstructions },
               { role: "user", content: JSON.stringify(input) }
             ],
-            options: { temperature: 0.2 }
+            options: { temperature: 0.1, num_ctx: 4096, num_predict: 600, num_thread: 8 }
           })
         })
         if (!response.ok) throw new Error(`Ollama returned HTTP ${response.status}.`)

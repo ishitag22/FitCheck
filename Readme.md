@@ -16,7 +16,7 @@ FitCheck is a Chrome extension prototype for reviewing job postings in context. 
 - PDF text extraction and starter profile clues (skills, education, experience and projects) are generated locally.
 - The original PDF is kept in IndexedDB and the extracted candidate profile is kept in `chrome.storage.local`.
 - Page and resume data stay in the browser unless the user explicitly starts the optional AI review. That review sends selected job text and extracted resume evidence snippets to a local Ollama service; it never sends the original PDF.
-- For a detected individual posting, FitCheck compares recognized job skills, explicit experience duration and degree terms with resume text. Optional AI review adds a cautious apply recommendation, evidence, gaps, questions, suggestions and posting red flags.
+- For a detected individual posting, FitCheck compares recognized job skills, explicit experience duration and degree terms with resume text. Optional AI review adds a weighted 0–100 fit estimate (technical skills 35%, experience 30%, responsibilities 20%, education 10%, preferred skills 5%), evidence-backed matches, gaps, suggestions and a recommendation. Possible mandatory eligibility conflicts are surfaced separately for the candidate to verify. The estimate is decision support, not a hiring prediction.
 - The evidence estimate separates text matches, terms not found in the resume and eligibility conditions that need manual review.
 - Job text is normalized into a structured profile with skills, qualifications, responsibilities, benefits, experience, education, salary and other requirements before optional AI review.
 - Resume suggestions only mention job skills absent from the parsed text and ask the candidate to verify before adding them.
@@ -46,14 +46,25 @@ The Job details tab offers **Save job** on detected job detail pages. Open **Sav
 
 ### Optional local AI review
 
-Install and run Ollama locally, then download a model supported by Ollama. The default is `qwen2.5:3b`; override it with `OLLAMA_MODEL` if you have another model installed. In one PowerShell window, start the API from the repository root:
+The standalone Ollama binary is installed under `%LOCALAPPDATA%\Programs\Ollama`, which may not be on PowerShell's `PATH`. In one PowerShell window, start the local server and leave it running:
 
 ```powershell
-$env:OLLAMA_MODEL = "qwen2.5:3b"
+$ollama = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+& $ollama --version
+& $ollama serve
+```
+
+In a second PowerShell window, pull the model if needed, then start the API from the repository root:
+
+```powershell
+cd D:\clg\FitCheck
+$ollama = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+& $ollama pull qwen2.5:1.5b
+$env:OLLAMA_MODEL = "qwen2.5:1.5b"
 npm run api
 ```
 
-The extension shows the review button when that model is available. The API binds only to `127.0.0.1:4174`, accepts browser requests only from a Chrome extension origin, and makes no external AI calls. `OLLAMA_URL` can select a different loopback port; remote hosts are rejected so the data-flow label remains accurate. Its provider adapter uses a common structured input/output contract so another adapter can be added without changing the extension review UI. To change the API port, set `FITCHECK_API_PORT` and update the extension API URL in `apps\extension\src\services\ai.ts` to match.
+The extension shows the review button when that model is available. The faster default is `qwen2.5:1.5b` (986 MB); use `OLLAMA_MODEL=qwen2.5:3b` if you prefer the previous, larger model. The API binds only to `127.0.0.1:4174`, rejects explicit non-extension origins, and makes no external AI calls. Chrome extension requests may omit the `Origin` header, so those are accepted by the loopback API. The weighted score combines local evidence coverage for skills and education with the model's experience and responsibility scores. Recommendations follow the combined score except when a cited education conflict meets a mandatory condition. `OLLAMA_MODEL` can select another installed model. `OLLAMA_URL` can select a different loopback port; remote hosts are rejected so the data-flow label remains accurate. Its provider adapter uses a common structured input/output contract so another adapter can be added without changing the extension review UI. To change the API port, set `FITCHECK_API_PORT` and update the extension API URL in `apps\extension\src\services\ai.ts` to match.
 
 ## Privacy and permissions
 

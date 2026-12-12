@@ -9,6 +9,67 @@ import type { ExtensionMessage, JobPageData } from "~src/types"
 import "./style.css"
 
 type ViewState = "loading" | "ready" | "empty" | "error"
+type AnalyzeResponse = { ok?: boolean; payload?: JobPageData; error?: string }
+
+const wait = (milliseconds: number) =>
+  new Promise((resolve) => window.setTimeout(resolve, milliseconds))
+
+async function requestPageAnalysis(
+  tab: chrome.tabs.Tab
+): Promise<AnalyzeResponse> {
+  if (tab.id === undefined) throw new Error("Select a browser tab and try again.")
+  if (/^(chrome|chrome-extension|edge|about|devtools):/i.test(tab.url || ""))
+    throw new Error(
+      "Chrome does not allow extensions to read this browser page. Open the job posting in a regular website tab and try again."
+    )
+
+  const sendRequest = (): Promise<AnalyzeResponse> =>
+    chrome.tabs.sendMessage(tab.id!, {
+      type: "ANALYZE_PAGE"
+    } satisfies ExtensionMessage) as Promise<AnalyzeResponse>
+
+  try {
+    return await sendRequest()
+  } catch {
+    // A content script can take a moment to attach its listener after page load.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await wait(180)
+      try {
+        return await sendRequest()
+      } catch {
+        // Inject below if the listener is still missing.
+      }
+    }
+  }
+
+  const scripts = (chrome.runtime.getManifest().content_scripts || [])
+    .flatMap((entry) => entry.js || [])
+  if (!scripts.length)
+    throw new Error("FitCheck’s page helper is missing. Reload the extension and try again.")
+
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: scripts
+    })
+  } catch {
+    throw new Error(
+      "FitCheck could not start on this page. Check that the extension has access to this site, then refresh the tab and try again."
+    )
+  }
+
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await wait(150)
+    try {
+      return await sendRequest()
+    } catch {
+      // Give the injected React content script time to register its listener.
+    }
+  }
+  throw new Error(
+    "FitCheck’s page helper did not start. Refresh this tab and try again."
+  )
+}
 
 function App() {
   const [job, setJob] = useState<JobPageData | null>(null)
@@ -37,9 +98,7 @@ function App() {
         currentWindow: true
       })
       if (!tab?.id) throw new Error("Select a browser tab and try again.")
-      const response = await chrome.tabs.sendMessage(tab.id, {
-        type: "ANALYZE_PAGE"
-      } satisfies ExtensionMessage)
+      const response = await requestPageAnalysis(tab)
       if (!response?.ok || !response.payload)
         throw new Error(
           "FitCheck could not read this page. Refresh it and try again."
@@ -93,7 +152,7 @@ function App() {
           : isDetail
             ? "Job detail detected"
             : job?.pageKind === "job-listing"
-              ? "Job results page"
+              ? "Career or opportunity page"
               : "Page needs a closer look"
 
   return (
@@ -217,7 +276,7 @@ function App() {
               <section className="hero">
                 <div className="eyebrow">
                   {job.pageKind === "job-listing"
-                    ? "CAREER PAGE"
+                    ? "CAREERS & OPPORTUNITIES"
                     : "CURRENT OPPORTUNITY"}
                 </div>
                 <h1>{job.title}</h1>
@@ -248,7 +307,7 @@ function App() {
                   {isDetail
                     ? "The page looks like an individual job posting."
                     : job.pageKind === "job-listing"
-                      ? "This looks like a list of roles. Open one role for a more useful read."
+                      ? "This looks like a careers page, job board, or list of openings. Open a specific role for a detailed resume comparison."
                       : "Some job signals were found, but this may not be a single job post."}
                 </p>
               </section>
